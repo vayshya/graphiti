@@ -1,0 +1,29 @@
+name: Runner Selection Smoke Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner-selection:
+    name: Verify DEPOT_ENABLED runner selection
+    runs-on: ${{ vars.DEPOT_ENABLED == 'false' && 'ubuntu-22.04' || 'depot-ubuntu-22.04' }}
+    timeout-minutes: 5
+    steps:
+      - name: Report selected runner
+        shell: bash
+        env:
+          DEPOT_ENABLED: ${{ vars.DEPOT_ENABLED }}
+        run: |
+          echo "DEPOT_ENABLED=${DEPOT_ENABLED:-<unset>}"
+          echo "RUNNER_NAME=${RUNNER_NAME}"
+          echo "RUNNER_ENVIRONMENT=${RUNNER_ENVIRONMENT}"
+          echo "ImageOS=${ImageOS:-<not-set>}"
+          echo "ImageVersion=${ImageVersion:-<not-set>}"
+          if [[ "${DEPOT_ENABLED}" == "false" ]]; then
+            [[ "${RUNNER_ENVIRONMENT}" == "github-hosted" ]] || { echo "Expected GitHub-hosted runner" >&2; exit 1; }
+          else
+            [[ "${RUNNER_ENVIRONMENT}" == "self-hosted" ]] || { echo "Expected Depot self-hosted runner by default" >&2; exit 1; }
+          fi

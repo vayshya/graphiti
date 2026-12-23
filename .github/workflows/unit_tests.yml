@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   unit-tests:
-    runs-on: depot-ubuntu-22.04
+    runs-on: ${{ vars.DEPOT_ENABLED == 'false' && 'ubuntu-22.04' || 'depot-ubuntu-22.04' }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: Setup Socket Firewall wrapper
@@ -48,7 +48,7 @@ jobs:
             --ignore=tests/evals/
 
   database-integration-tests:
-    runs-on: depot-ubuntu-22.04
+    runs-on: ${{ vars.DEPOT_ENABLED == 'false' && 'ubuntu-22.04' || 'depot-ubuntu-22.04' }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - name: Setup Socket Firewall wrapper
@@ -116,7 +116,7 @@ jobs:
   relate-driver-tests:
     # Relate is embedded and needs no database service, but it requires Python 3.11+, so it
     # cannot run in the Python 3.10 jobs above.
-    runs-on: depot-ubuntu-22.04
+    runs-on: ${{ vars.DEPOT_ENABLED == 'false' && 'ubuntu-22.04' || 'depot-ubuntu-22.04' }}
     permissions:
       contents: read
     steps:
