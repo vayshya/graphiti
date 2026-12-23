@@ -1,7 +1,9 @@
 name: Runner Selection Smoke Test
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - fix/depot-enabled-runner-opt-out
 
 permissions:
   contents: read
