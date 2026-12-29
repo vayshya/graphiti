@@ -16,7 +16,7 @@ on:
       - ".github/workflows/server-tests.yml"
       - ".github/actions/openai-workload-identity/**"
   pull_request:
-    branches: [main]
+    branches: ["main", "review/upstream-main-with-cla-2026-12-29"]
     paths:
       - "server/**"
       - ".github/workflows/server-tests.yml"

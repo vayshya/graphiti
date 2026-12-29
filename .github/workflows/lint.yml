@@ -31,6 +31,8 @@ name: Lint with Ruff
 on:
   push:
     branches: ["main"]
+  pull_request:
+    branches: ["review/upstream-main-with-cla-2026-12-29"]
   pull_request_target:
     branches: ["main"]
 
