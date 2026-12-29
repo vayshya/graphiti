@@ -1,72 +1,55 @@
-# Setup Socket Firewall wrapper
+# Setup Socket Firewall
 
-Composite GitHub Action that installs Socket Firewall Enterprise (`sfw`) in
-wrapper mode and routes supported package-manager commands through it for later
-bash steps in the same job.
+This composite action selects a Socket Firewall edition and routes supported
+package-manager commands through it in subsequent Bash steps.
 
-## Usage
+## Mode selection
+
+Set the repository Actions variable `SOCKET_FIREWALL_MODE`:
+
+| Value | Behavior | API key |
+| --- | --- | --- |
+| `free` (default) | Socket Firewall Free protects public package downloads. | Not required |
+| `enterprise` | Enterprise policies, custom registries, and additional ecosystems. | Required as `SOCKET_API_KEY` |
+| `disabled` | Direct package-manager access without Socket Firewall. | Not required |
+
+Unset `SOCKET_FIREWALL_MODE` defaults to `free`. Enterprise fails explicitly if
+the key is missing; it never silently downgrades. The pinned Socket Action
+installs the binary and verifies its checksum. Its `shims` feature is disabled
+because this wrapper configures Bash functions through `BASH_ENV`, which keeps
+the interception working when later setup steps change `PATH`.
+
+## Supported package managers
+
+Free routes npm, Yarn, pnpm, pip, pip3, uv, and Cargo for public registries.
+It blocks confirmed malicious packages, while AI-detected potential threats
+produce warnings. Free does not support private/custom registries, configurable
+organization policy, or Go, Java, Ruby, and .NET package managers.
+
+Enterprise also routes Go, Maven, Gradle, RubyGems, Bundler, and .NET. It adds
+the configured passthrough hosts used by Graphiti and applies the organization's
+Socket policies.
+
+Call the action after checkout and before the first dependency operation:
 
 ```yaml
-- name: Setup Socket Firewall wrapper
+- name: Setup Socket Firewall
   uses: ./.github/actions/setup-socket-firewall
   with:
+    mode: ${{ vars.SOCKET_FIREWALL_MODE || 'free' }}
     socket-api-key: ${{ secrets.SOCKET_API_KEY }}
 ```
 
-Call the action after checkout and before the first `uv sync`, `uv lock`,
-`uv pip`, or `pip install` step.
-
-The action:
-
-- downloads the Linux `sfw` binary when needed
-- exports `SOCKET_API_KEY` and `SFW_TELEMETRY_DISABLED=true`
-- configures `SFW_CUSTOM_REGISTRIES` with wrap hosts (including
-  `files.pythonhosted.org` for PyPI artifact downloads)
-- writes a `BASH_ENV` file with package-manager wrapper functions
-
-Wrapper functions apply only to later bash steps that source `BASH_ENV`. They
-do not affect third-party Actions or dependency installs inside Docker builds
-(those use BuildKit secrets — see repository Dockerfiles).
-
-## Fork PRs / missing secret
-
-Graphiti is a public repository. Fork pull requests do not receive repository
-secrets. When `socket-api-key` is empty, this action **soft-skips**: it prints a
-notice, sets `SOCKET_FIREWALL_ENABLED=false`, and leaves package managers
-unwrapped so CI still succeeds. Same-repo runs with `SOCKET_API_KEY` configured
-get full enforcement.
-
-## API key scopes
-
-`SOCKET_API_KEY` should include the Socket scopes required for Enterprise
-wrapper mode (`packages` and `entitlements:list`). Configure it as a repository
-Actions secret and in the `development` / `release` environments used by CI.
+The pinned Socket Action `v1.4.0` resolves its default `latest` request to
+its checksum-pinned `v1.16.1` binaries. Its version input takes `1.16.1`
+without the leading `v`; the Docker build arguments use the release tag `v1.16.1`. `UV_NO_CACHE=1` is exported in Free and Enterprise modes
+so uv does not satisfy package requests from a local cache that the firewall
+cannot inspect.
 
 ## Docker builds
 
-Official release workflows pass `socket_api_key` as a BuildKit secret so image
-dependency fetches go through `sfw`. They also set the non-secret
-`SOCKET_FIREWALL_ENABLED=true` build argument, which separates enforced release
-layers from public fallback layers in the BuildKit cache. In enforced mode, a
-missing or empty `socket_api_key` fails the build. Dockerfiles default the
-argument to `false` and install directly so community `docker build` / Compose
-usage continues to work without a Socket key.
-
-### Cache bypass on enforced builds
-
-`sfw` inspects network requests, so anything served from cache is never
-scanned. Two caches would otherwise hide dependencies from an enforced release
-build:
-
-- the **BuildKit layer cache**, which skips the install step entirely when its
-  inputs are unchanged
-- the **`uv` cache mount**, which lets `uv` resolve wheels from disk without
-  contacting PyPI even when the step does run
-
-Enforced builds defeat both. Release workflows pass
-`SOCKET_SCAN_ID=<run_id>-<run_attempt>`, which is unique per run and invalidates
-the install layer, and the enforced branch exports `UV_NO_CACHE=1`. Without
-these, an image whose dependencies had not changed could ship a package that
-Socket flagged after the layer was first built. Community builds leave
-`SOCKET_SCAN_ID` empty and keep both caches, so unauthenticated builds stay
-fast.
+The root and MCP Dockerfiles accept `SOCKET_FIREWALL_MODE` and
+`SOCKET_FIREWALL_VERSION` build arguments. They download the matching Free or Enterprise binary and verify its SHA-256
+checksum against the values pinned in the official Socket Action `v1.4.0` source. The API key is passed only as
+an optional BuildKit secret and is required only in Enterprise mode.
+`SOCKET_SCAN_ID` invalidates the dependency-install layer in release builds.
