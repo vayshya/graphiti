@@ -316,6 +316,7 @@ class ChunkedOpenAIEmbedder(OpenAIEmbedder):
             embeddings.extend(await super().create_batch(batch))
         return embeddings
 
+
 class EmbedderFactory:
     """Factory for creating Embedder clients based on configuration."""
 
