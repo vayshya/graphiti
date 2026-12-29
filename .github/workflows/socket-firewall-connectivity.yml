@@ -25,6 +25,22 @@ jobs:
     runs-on: ${{ vars.DEPOT_ENABLED == 'false' && 'ubuntu-22.04' || 'depot-ubuntu-22.04' }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Verify the default preserves the previous API-key behavior
+        uses: ./.github/actions/setup-socket-firewall
+        with:
+          socket-api-key: ${{ secrets.SOCKET_API_KEY }}
+      - name: Assert legacy default resolution
+        env:
+          SOCKET_API_KEY_EXPECTED: ${{ secrets.SOCKET_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SOCKET_API_KEY_EXPECTED" ]; then
+            test "$SOCKET_FIREWALL_MODE" = "enterprise"
+            test "$SOCKET_FIREWALL_ENABLED" = "true"
+          else
+            test "$SOCKET_FIREWALL_MODE" = "disabled"
+            test "$SOCKET_FIREWALL_ENABLED" = "false"
+          fi
       - name: Setup Socket Firewall Free without an API key
         uses: ./.github/actions/setup-socket-firewall
         with:
@@ -62,9 +78,14 @@ jobs:
           RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
               && rm -rf /var/lib/apt/lists/*
           ARG TARGETARCH
-          ARG SOCKET_FIREWALL_MODE=free
+          ARG SOCKET_FIREWALL_MODE=legacy
+          ARG SOCKET_FIREWALL_ENABLED=false
           ARG SOCKET_FIREWALL_VERSION=v1.16.1
           RUN set -eux; \
+              if [ "$SOCKET_FIREWALL_MODE" = "legacy" ] || [ "$SOCKET_FIREWALL_MODE" = "auto" ]; then \
+                if [ "$SOCKET_FIREWALL_ENABLED" != "false" ]; then echo "legacy smoke path expects SOCKET_FIREWALL_ENABLED=false" >&2; exit 2; fi; \
+                exit 0; \
+              fi; \
               if [ "$SOCKET_FIREWALL_MODE" = "disabled" ]; then exit 0; fi; \
               case "${TARGETARCH:-amd64}" in amd64) SFW_ARCH=x86_64 ;; arm64) SFW_ARCH=arm64 ;; *) exit 1 ;; esac; \
               if [ "$SOCKET_FIREWALL_MODE" = "free" ]; then SFW_BINARY="sfw-free-linux-${SFW_ARCH}"; SFW_URL="https://github.com/SocketDev/sfw-free/releases/download/${SOCKET_FIREWALL_VERSION}/${SFW_BINARY}"; \
@@ -76,11 +97,15 @@ jobs:
           ADD https://astral.sh/uv/install.sh /uv-installer.sh
           RUN sh /uv-installer.sh && rm /uv-installer.sh
           ENV PATH="/root/.local/bin:$PATH"
-          ARG SOCKET_FIREWALL_MODE=free
+          ARG SOCKET_FIREWALL_MODE=legacy
+          ARG SOCKET_FIREWALL_ENABLED=false
           ARG SOCKET_SCAN_ID=
           RUN --mount=type=cache,target=/root/.cache/uv \
               set -eu; \
-              if [ "$SOCKET_FIREWALL_MODE" = "free" ]; then \
+              if [ "$SOCKET_FIREWALL_MODE" = "legacy" ] || [ "$SOCKET_FIREWALL_MODE" = "auto" ]; then \
+                uv pip install --system six==1.17.0; \
+                printf 'legacy-disabled\n' > /socket-firewall-mode; \
+              elif [ "$SOCKET_FIREWALL_MODE" = "free" ]; then \
                 export UV_NO_CACHE=1; \
                 echo "Free mode, scan id: ${SOCKET_SCAN_ID}"; \
                 sfw uv pip install --system six==1.17.0; \
@@ -89,6 +114,9 @@ jobs:
               else echo "invalid mode" >&2; exit 2; fi; \
               date +%s%N > /socket-scan-stamp
           EOF
+          echo "== Legacy default mode: direct install, no Firewall =="
+          DOCKER_BUILDKIT=1 docker build --no-cache -t sfw-legacy-default-guard "$work"
+          docker run --rm sfw-legacy-default-guard cat /socket-firewall-mode | grep -Fx legacy-disabled
           echo "== Free mode, without an API key =="
           DOCKER_BUILDKIT=1 docker build --no-cache \
             --build-arg SOCKET_FIREWALL_MODE=free \

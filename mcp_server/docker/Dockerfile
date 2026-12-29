@@ -19,18 +19,20 @@ RUN uv python install 3.13
 
 # Download the selected Socket Firewall edition with the Python in the base image.
 ARG TARGETARCH
-ARG SOCKET_FIREWALL_MODE=free
+ARG SOCKET_FIREWALL_MODE=legacy
+ARG SOCKET_FIREWALL_ENABLED=false
 ARG SOCKET_FIREWALL_VERSION=v1.16.1
 RUN set -eux; \
     case "$SOCKET_FIREWALL_MODE" in \
-      free) SFW_REPOSITORY=SocketDev/sfw-free ;; \
-      enterprise) SFW_REPOSITORY=SocketDev/firewall-release ;; \
+      legacy|auto) SFW_MODE=enterprise; SFW_REPOSITORY=SocketDev/firewall-release ;; \
+      free) SFW_MODE=free; SFW_REPOSITORY=SocketDev/sfw-free ;; \
+      enterprise) SFW_MODE=enterprise; SFW_REPOSITORY=SocketDev/firewall-release ;; \
       disabled) exit 0 ;; \
       *) echo "invalid SOCKET_FIREWALL_MODE=$SOCKET_FIREWALL_MODE" >&2; exit 2 ;; \
     esac; \
     case "${TARGETARCH:-amd64}" in amd64) SFW_ARCH=x86_64 ;; arm64) SFW_ARCH=arm64 ;; *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; esac; \
-    if [ "$SOCKET_FIREWALL_MODE" = "free" ]; then SFW_BINARY="sfw-free-linux-${SFW_ARCH}"; else SFW_BINARY="sfw-linux-${SFW_ARCH}"; fi; \
-    case "$SOCKET_FIREWALL_MODE:$SFW_ARCH" in \
+    if [ "$SFW_MODE" = "free" ]; then SFW_BINARY="sfw-free-linux-${SFW_ARCH}"; else SFW_BINARY="sfw-linux-${SFW_ARCH}"; fi; \
+    case "$SFW_MODE:$SFW_ARCH" in \
       free:x86_64) SFW_SHA256=302353af088475ef0aa85afaffe67ef42bd564c437208c92c6a753bc3c4c901d ;; \
       free:arm64) SFW_SHA256=2e49fcb3246093983bb3468abf392d74f6883de6c40658842d84f4ffc8d42a4e ;; \
       enterprise:x86_64) SFW_SHA256=2edbf26d4812f7bd22f198e5ff0ac9fd685af739124939d80d45e5090e95300e ;; \
@@ -59,7 +61,12 @@ COPY pyproject.toml uv.lock ./
 # Pin graphiti-core and regenerate the lock through the selected firewall mode.
 RUN --mount=type=secret,id=socket_api_key,required=false \
     set -eu; \
-    case "$SOCKET_FIREWALL_MODE" in \
+    if [ "$SOCKET_FIREWALL_MODE" = "legacy" ] || [ "$SOCKET_FIREWALL_MODE" = "auto" ]; then \
+      if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then SOCKET_FIREWALL_EFFECTIVE_MODE=enterprise; else SOCKET_FIREWALL_EFFECTIVE_MODE=disabled; fi; \
+    else \
+      SOCKET_FIREWALL_EFFECTIVE_MODE="$SOCKET_FIREWALL_MODE"; \
+    fi; \
+    case "$SOCKET_FIREWALL_EFFECTIVE_MODE" in \
       free) export UV_NO_CACHE=1; echo "Socket Firewall Free (scan id: ${SOCKET_SCAN_ID})" ;; \
       enterprise) \
         if [ ! -s /run/secrets/socket_api_key ]; then echo "ERROR: enterprise mode requires socket_api_key" >&2; exit 1; fi; \
@@ -69,7 +76,7 @@ RUN --mount=type=secret,id=socket_api_key,required=false \
       disabled) echo "Socket Firewall disabled by build argument" ;; \
       *) echo "invalid SOCKET_FIREWALL_MODE=$SOCKET_FIREWALL_MODE" >&2; exit 2 ;; \
     esac; \
-    run_uv() { if [ "$SOCKET_FIREWALL_MODE" = "disabled" ]; then uv "$@"; else sfw uv "$@"; fi; }; \
+    run_uv() { if [ "$SOCKET_FIREWALL_EFFECTIVE_MODE" = "disabled" ]; then uv "$@"; else sfw uv "$@"; fi; }; \
     if [ -n "$GRAPHITI_CORE_VERSION" ]; then \
       sed -i "s/graphiti-core\\[falkordb\\][>=]\\+[0-9]\\+\\.[0-9]\\+\\.[0-9]\\+/graphiti-core[falkordb]==${GRAPHITI_CORE_VERSION}/" pyproject.toml; \
     fi; \
@@ -81,7 +88,12 @@ RUN --mount=type=secret,id=socket_api_key,required=false \
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=secret,id=socket_api_key,required=false \
     set -eu; \
-    case "$SOCKET_FIREWALL_MODE" in \
+    if [ "$SOCKET_FIREWALL_MODE" = "legacy" ] || [ "$SOCKET_FIREWALL_MODE" = "auto" ]; then \
+      if [ "$SOCKET_FIREWALL_ENABLED" = "true" ]; then SOCKET_FIREWALL_EFFECTIVE_MODE=enterprise; else SOCKET_FIREWALL_EFFECTIVE_MODE=disabled; fi; \
+    else \
+      SOCKET_FIREWALL_EFFECTIVE_MODE="$SOCKET_FIREWALL_MODE"; \
+    fi; \
+    case "$SOCKET_FIREWALL_EFFECTIVE_MODE" in \
       free) export UV_NO_CACHE=1; echo "Socket Firewall Free (scan id: ${SOCKET_SCAN_ID})" ;; \
       enterprise) \
         if [ ! -s /run/secrets/socket_api_key ]; then echo "ERROR: enterprise mode requires socket_api_key" >&2; exit 1; fi; \
@@ -91,7 +103,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       disabled) echo "Socket Firewall disabled by build argument" ;; \
       *) echo "invalid SOCKET_FIREWALL_MODE=$SOCKET_FIREWALL_MODE" >&2; exit 2 ;; \
     esac; \
-    run_uv() { if [ "$SOCKET_FIREWALL_MODE" = "disabled" ]; then uv "$@"; else sfw uv "$@"; fi; }; \
+    run_uv() { if [ "$SOCKET_FIREWALL_EFFECTIVE_MODE" = "disabled" ]; then uv "$@"; else sfw uv "$@"; fi; }; \
     run_uv sync --no-group dev --extra providers
 
 # Copy MCP server application code

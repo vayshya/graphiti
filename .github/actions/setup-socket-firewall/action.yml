@@ -1,15 +1,15 @@
 name: Setup Socket Firewall
 description: >-
-  Installs Socket Firewall Free or Enterprise and routes supported package
-  manager commands through sfw. Free mode requires no API key.
+  Installs the selected Socket Firewall mode. The default auto mode preserves
+  the previous behavior: Enterprise with an API key, otherwise no firewall.
 
 inputs:
   mode:
     description: >-
-      Firewall mode: free (no API key), enterprise (requires socket-api-key),
-      or disabled (direct package-manager access).
+      Firewall mode: auto (legacy key-sensitive behavior), free (no API key),
+      enterprise (requires socket-api-key), or disabled (direct access).
     required: false
-    default: free
+    default: auto
   socket-api-key:
     description: Socket API key. Required only in enterprise mode.
     required: false
@@ -22,13 +22,26 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Validate Socket Firewall mode
+    - name: Resolve Socket Firewall mode
+      id: resolve-mode
       shell: bash
       env:
         SOCKET_FIREWALL_MODE_INPUT: ${{ inputs.mode }}
         SOCKET_API_KEY_INPUT: ${{ inputs['socket-api-key'] }}
       run: |
         set -euo pipefail
+        case "$SOCKET_FIREWALL_MODE_INPUT" in
+          auto)
+            # Preserve the former behavior: Enterprise when a key is supplied,
+            # otherwise skip Socket Firewall entirely.
+            if [ -n "$SOCKET_API_KEY_INPUT" ]; then
+              SOCKET_FIREWALL_MODE_INPUT=enterprise
+            else
+              SOCKET_FIREWALL_MODE_INPUT=disabled
+            fi
+            ;;
+        esac
+
         case "$SOCKET_FIREWALL_MODE_INPUT" in
           free)
             echo "SOCKET_FIREWALL_ENABLED=true" >> "$GITHUB_ENV"
@@ -43,20 +56,26 @@ runs:
             echo "SOCKET_FIREWALL_ENABLED=true" >> "$GITHUB_ENV"
             echo "SOCKET_FIREWALL_MODE=enterprise" >> "$GITHUB_ENV"
             echo "UV_NO_CACHE=1" >> "$GITHUB_ENV"
+            {
+              echo "SOCKET_API_KEY<<EOF"
+              echo "$SOCKET_API_KEY_INPUT"
+              echo "EOF"
+            } >> "$GITHUB_ENV"
             ;;
           disabled)
             echo "SOCKET_FIREWALL_ENABLED=false" >> "$GITHUB_ENV"
             echo "SOCKET_FIREWALL_MODE=disabled" >> "$GITHUB_ENV"
-            echo "::notice::Socket Firewall is explicitly disabled."
+            echo "::notice::Socket Firewall is disabled (legacy default or explicit selection)."
             ;;
           *)
-            echo "::error::Invalid mode '$SOCKET_FIREWALL_MODE_INPUT'; expected free, enterprise, or disabled."
+            echo "::error::Invalid mode '$SOCKET_FIREWALL_MODE_INPUT'; expected auto, free, enterprise, or disabled."
             exit 2
             ;;
         esac
+        echo "mode=$SOCKET_FIREWALL_MODE_INPUT" >> "$GITHUB_OUTPUT"
 
     - name: Install Socket Firewall Free
-      if: inputs.mode == 'free'
+      if: steps.resolve-mode.outputs.mode == 'free'
       uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
       with:
         mode: firewall-free
@@ -64,7 +83,7 @@ runs:
         shims: 'false'
 
     - name: Install Socket Firewall Enterprise
-      if: inputs.mode == 'enterprise'
+      if: steps.resolve-mode.outputs.mode == 'enterprise'
       uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
       with:
         mode: firewall-enterprise
@@ -73,7 +92,7 @@ runs:
         shims: 'false'
 
     - name: Configure Enterprise package registries
-      if: inputs.mode == 'enterprise'
+      if: steps.resolve-mode.outputs.mode == 'enterprise'
       shell: bash
       run: |
         set -euo pipefail
@@ -87,10 +106,10 @@ runs:
         fi
 
     - name: Configure package-manager wrappers
-      if: inputs.mode != 'disabled'
+      if: steps.resolve-mode.outputs.mode != 'disabled'
       shell: bash
       env:
-        SOCKET_FIREWALL_MODE_INPUT: ${{ inputs.mode }}
+        SOCKET_FIREWALL_MODE_INPUT: ${{ steps.resolve-mode.outputs.mode }}
       run: |
         set -euo pipefail
         mkdir -p "$RUNNER_TEMP/socket-firewall"
