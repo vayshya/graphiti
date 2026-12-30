@@ -14,7 +14,7 @@ on:
       - ".github/workflows/mcp-server-tests.yml"
       - ".github/actions/openai-workload-identity/**"
   pull_request:
-    branches: [main]
+    branches: [main, ci-main]
     paths:
       - "mcp_server/**"
       - ".github/workflows/mcp-server-tests.yml"
