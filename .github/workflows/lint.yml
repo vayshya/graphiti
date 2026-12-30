@@ -31,10 +31,8 @@ name: Lint with Ruff
 on:
   push:
     branches: ["main"]
-  pull_request:
-    branches: ["ci-main"]
   pull_request_target:
-    branches: ["main"]
+    branches: ["main", "ci-main"]
 
 # Cancel superseded lint runs on the same PR/branch to save runner time now that
 # every fork push triggers a run automatically.
